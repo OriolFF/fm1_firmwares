@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "stock-v16",
+  "name": "FM-1 Stock",
+  "version": "V16",
+  "bootTitle": "FM-1",
+  "summary": "The official M-VAVE firmware V16: eight multitimbral Voices sharing 20 voices (own preset, MIDI channel, level, pan, fine tune, bend and glide), a 64-step sequencer with an 8 × 8 arrangement and ratchets, a library of 128 FX groups, and MIDI CC7 / CC11 / CC70–93. V15 stays available.",
+  "credits": "Behaviour from M-VAVE's V16 release notes (2026-10-20). The V16 manual was not published, so some screens and controls are this app's reading of the notes (see research/FIRMWARE_OFFICIAL_SEQ.md).",
+  "license": "App code; factory voices Apache-2.0 (m-vave/fm1_open)",
+  "source": "https://www.m-vave.com/download",
+  "runtime": "native",
+  "native": "stockV16"
+}

@@ -19,9 +19,10 @@ data. It never runs on the audio thread.
 Firmwares/
   README.md            this file
   stock-v15/           native: the original M-VAVE V15 behaviour (built into the app)
+  stock-v16/           native: the official M-VAVE V16 (8 Voices, 64-step sequencer + arrangement, FX library)
   groove/              native: FM Pocket Groove (built into the app)
-  sloop/               script package: SLOOP 2.8 (isod89)
-  felucca/             script package: Felucca 1.8.1 (Hügelton Instruments)
+  sloop/               script package: SLOOP 2.8.5 (isod89)
+  felucca/             script package: Felucca 1.8.6 (Hügelton Instruments)
   melodee/             script package: Melodee 1.6.1 (Ellic Studio)
   tools/pack.py        folder → single-file .fm1fw bundle
   dist/                built .fm1fw bundles, ready to host and install
@@ -130,6 +131,8 @@ stereo FX chain:
   low-pass, above 0 is high-pass. `dust` is bit and rate reduction plus crackle. `duck`
   makes drum lane 0 pump the synths.
 * `fm.punch(name, beats)` starts one tempo-synced punch-in effect, and `fm.punch("OFF")` stops
+  it. `fm.punchFade(ms)` sets how long the effect takes to fade in and, after `OFF`, out on what
+  it holds (0–330 ms; 0 is a 4 ms declick) and returns the setting; `fm.punchFade()` only reads
   it. The names are `REPEAT`, `STUTTER`, `REVERSE`, `TAPE STOP`, `HALF SPEED`, `LP SWEEP`,
   `HP SWEEP`, `CRUSH`, `GATE`, `ECHO`, `KILL LOW`, `KILL MID` and `KILL HIGH`.
 

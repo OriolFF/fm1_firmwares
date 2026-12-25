@@ -11,12 +11,12 @@ var LIB = (function () {
   // Buttons: held state, hold time, "used while held" (a layer was used), double-tap latch.
   function Buttons() { this.down = {}; this.t0 = {}; this.used = {}; this.lastTap = {}; this.latched = null; }
   Buttons.prototype.press = function (name) { this.down[name] = true; this.t0[name] = fm.now(); this.used[name] = false; };
-  // returns "tap", "double" or "hold"
-  Buttons.prototype.release = function (name) {
+  // returns "tap", "double" or "hold"; tapMax: the longest press (ms) that still counts as a tap
+  Buttons.prototype.release = function (name, tapMax) {
     var held = fm.now() - (this.t0[name] || 0);
     var was = this.down[name]; this.down[name] = false;
     if (!was) return "none";
-    if (this.used[name] || held > 450) return "hold";
+    if (this.used[name] || held > (tapMax || 450)) return "hold";
     var last = this.lastTap[name] || 0;
     this.lastTap[name] = fm.now();
     return fm.now() - last < 350 ? "double" : "tap";

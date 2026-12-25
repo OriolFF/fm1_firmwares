@@ -1,6 +1,7 @@
 // SLOOP for FM Pocket — a re-implementation of the behaviour documented in the SLOOP 2.8
-// README (github.com/isod89/sloop-fm1, GPL-3.0). No SLOOP code is used; see ../README.md
-// and research/FIRMWARES.md for what is ported and what is approximated.
+// README (github.com/isod89/sloop-fm1, GPL-3.0) and the 2.8.1–2.8.5 release notes. No SLOOP
+// code is used; see ../README.md and research/FIRMWARES.md for what is ported and what is
+// approximated.
 
 var C = { t1: "#4aa8ff", t2: "#4fd67a", t3: "#ffd23f", t4: "#ff8a3d", bg: "#0b0d12", panel: "#171b24", dim: "#2a3040", white: "#f2f4f8", red: "#ff4a3d", grey: "#8b93a7" };
 var TC = [C.t1, C.t2, C.t3, C.t4];
@@ -84,6 +85,11 @@ var mutes = [false, false, false, false], solos = [false, false, false, false];
 var fillNext = false;
 var keyFlash = {};
 var lastBeat = -1;
+// 2.8: the punch-in fade (hold FX, turn SELECT), from instant to about a third of a second
+var punchFadeMs = fm.store.get("punchFade", 0);
+var fxReleasedAt = -10000;        // 2.8.1: SELECT leaves the tempo alone just after FX is let go
+var monoWarned = false;           // 2.8.3: "MONO: SET VOICE POLY", once per take
+var pendingReplace = null;        // 2.8.4: replacing a saved section always asks again
 
 function inst(t) { return fm.inst(INST[t]); }
 function E(t) { return t === DR ? "drums" : inst(t).engine(); }
@@ -150,6 +156,7 @@ function onBoot() {
   fm.fx("reverb", true, 1, 35, 22);
   fm.fx("delay", true, -1, 30, 25);
   fm.master({ filter: 0, dust: 0, duck: 0 });
+  fm.punchFade(punchFadeMs);
 }
 
 // ---- keys ----
@@ -201,6 +208,8 @@ function onKey(k, down, vel) {
   if (down) {
     var notes = synthNote(k); if (!notes) return;
     if (armed && !fm.seq.playing() && S.recStart === 0) startRecording();
+    // a MONO or LEGATO sound plays one note at a time: a key over a held one replaces it
+    if (recording && !monoWarned && Object.keys(heldKeys).length > 0 && isMono(t)) { monoWarned = true; say("MONO: SET VOICE POLY", 1800); }
     heldKeys[k] = notes;
     for (var i = 0; i < notes.length; i++) {
       inst(t).note(notes[i], vel);
@@ -251,7 +260,12 @@ function layerKey(name, k, down) {
     case "SAVE":
       if (!down || w < 0) return;
       if (w < 4) { chainKeys.push(w); playSection(w); }
-      else if (w < 8) saveSection(w - 4);
+      else if (w < 8) {
+        // a saved section is only replaced on a second press (the question is asked again every time)
+        var si = w - 4, again = pendingReplace && pendingReplace.i === si && fm.now() < pendingReplace.until;
+        if (sections[si] && !again) { pendingReplace = { i: si, until: fm.now() + 3000 }; say("REPLACE " + "ABCD".charAt(si) + "? PRESS AGAIN", 1800); }
+        else { pendingReplace = null; saveSection(si); }
+      }
       else if (w === 12) { var on = !fm.seq.songOn(); fm.seq.songOn(on); say(on ? "SONG" : "LOOP"); }
       else if (w === 13) say("SONG REC · n/a here");
       else if (w === 15) startChain();
@@ -270,6 +284,7 @@ function layerKey(name, k, down) {
       return;
   }
 }
+function isMono(t) { var e = E(t); return (e === "va" || e === "pd") && inst(t).get("mode") >= 1 && inst(t).get("mode") <= 2; }
 function onKeyPlain(k, down) { var l = layer; layer = null; onKey(k, down, fm.velocity()); layer = l; }
 
 function seqLayerKey(k, w, b, down) {
@@ -364,7 +379,9 @@ function onButton(name, down) {
     if (LAYER_BUTTONS[name] && !locked) { layer = name; if (name === "SEQ") stepPage = Math.floor(Math.max(0, fm.seq.step(S.track)) / 16); if (name === "ARP") setRepeat(true); }
     return;
   }
-  var kind = B.release(name);
+  // 2.8.4: a firm press (up to one second) on a layer button is still a tap
+  var kind = B.release(name, LAYER_BUTTONS[name] ? 1000 : 450);
+  if (name === "FX") fxReleasedAt = fm.now();
   if (name === "OCT-" || name === "OCT+") { octUp(name, kind); return; }
   if (LAYER_BUTTONS[name] && layer === name && !locked) {
     layer = null; heldStep = -1;
@@ -420,7 +437,7 @@ function togglePlay() {
   else { if (armed) startRecording(); else fm.seq.play(); }
 }
 function startRecording() {
-  recording = true; armed = false;
+  recording = true; armed = false; monoWarned = false;
   var bars = [1, 2, 4][S.recLen];
   if (!fm.seq.has(S.track, pat(S.track))) fm.seq.length(S.track, pat(S.track), 16 * bars);
   undo.push(S.track, pat(S.track));
@@ -428,7 +445,7 @@ function startRecording() {
   screen = "tracks"; page = null;
 }
 function recButton() {
-  if (fm.seq.playing()) { if (recording) { recording = false; say("REC OFF"); } else { undo.push(S.track, pat(S.track)); recording = true; say("RECORDING"); } return; }
+  if (fm.seq.playing()) { if (recording) { recording = false; say("REC OFF"); } else { undo.push(S.track, pat(S.track)); recording = true; monoWarned = false; say("RECORDING"); } return; }
   armed = !armed;
   if (armed) { screen = "rec"; page = null; } else screen = "tracks";
 }
@@ -579,6 +596,12 @@ function onEncoder(name, d) {
     say((S.track === DR ? "KIT " : "") + soundName(S.track)); return;
   }
   if (name === "SELECT") {
+    // with FX held, SELECT is the punch-in fade and only the fade (2.8.1)
+    if (layer === "FX" || B.isDown("FX")) {
+      punchFadeMs = LIB.clamp(punchFadeMs + d * 10, 0, 330); fm.punchFade(punchFadeMs); fm.store.set("punchFade", punchFadeMs);
+      B.use("FX"); say("FX FADE " + (punchFadeMs ? punchFadeMs + " MS" : "INSTANT")); return;
+    }
+    if (fm.now() - fxReleasedAt < 250) return;
     if (screen === "visual") { visStyle = LIB.wrap(visStyle + d, 4); return; }
     if (screen === "page" && page && GROUPS[page.group] && !layer) { page.index = LIB.wrap(page.index + d, GROUPS[page.group].length); return; }
     if (screen === "page" && page && (page.group === "KIT")) { S.lane = LIB.clamp(S.lane + d, 0, 10); return; }
@@ -696,7 +719,7 @@ function drawPage(g) {
   if (grp === "KIT") { drawKit(g); return; }
   if (grp === "STEPS" || grp === "SEQ") { drawGrid(g); return; }
   if (grp === "SONG") { drawSong(g); return; }
-  if (grp === "MENU") { drawLayerHint(g, "MENU · ABOUT", ["SLOOP 2.8 for FM Pocket", "A re-implementation from", "the SLOOP manual.", "Original: isod89 / 3dSam,", "GPL-3.0. No SLOOP code.", "", "HOME: back"]); return; }
+  if (grp === "MENU") { drawLayerHint(g, "MENU · ABOUT", ["SLOOP 2.8.5 for FM Pocket", "A re-implementation from", "the SLOOP manual.", "Original: isod89 / 3dSam,", "GPL-3.0. No SLOOP code.", "", "HOME: back"]); return; }
   header(g, grp + (GROUPS[grp] && GROUPS[grp].length > 1 ? " · " + name + " " + (page.index + 1) + "/" + GROUPS[grp].length : ""), TC[S.track]);
   g.text(120, 60, soundName(S.track), { size: 18, weight: "bold", align: "center", color: TC[S.track] });
   g.text(120, 88, engineName(S.track), { size: 11, align: "center", color: C.grey });
@@ -730,17 +753,23 @@ function drawVisual(g) {
   else g.scope(0, 40, 240, 160, col, 2);
 }
 
+// 2.8.3: a quick tap no longer flashes the layer page; it shows after 0.35 s held, or at once
+// when a key or knob is used while holding
+function shownLayer() {
+  if (!layer) return null;
+  return locked === layer || B.used[layer] || B.heldFor(layer) >= 350 ? layer : null;
+}
 function render(g) {
   g.clear(C.bg);
-  var showKnobs = true;
-  if (screen === "visual" && !layer) { drawVisual(g); showKnobs = false; }
-  else if (layer === "SEQ") drawGrid(g);
-  else if (layer === "FX") drawLayerHint(g, "FX · PUNCH", ["white: loops 1/4–1/32, stutter, reverse,", "tape stop, half speed, filter, phone,", "crush, alias, gate, echo", "black: kills low/mid/high, rewind,", "freeze, loop 1/8T (some n/a here)", "", punchKey >= 0 ? "▶ " + (fm.whiteIndex(punchKey) >= 0 ? PUNCH_WHITE[fm.whiteIndex(punchKey)][0] : PUNCH_BLACK[fm.blackIndex(punchKey)][0]) : ""]);
-  else if (layer === "GLO") drawMix(g);
-  else if (layer === "SAVE") drawSong(g);
-  else if (layer === "SEL") drawLayerHint(g, "SEL · KEY", ["KEY " + LIB.noteName(60 + S.root).replace(/-?\d+$/, "") + " " + LIB.SCALES[S.scale][0], "CHORD " + LIB.CHORDS[S.chord] + " · KEYS " + ["CHROM", "SNAP", "WHITE"][S.keys], "white key = key of the song"]);
-  else if (layer === "EDIT") drawLayerHint(g, "EDIT · ERASE", ["press a sound or a note to erase it", fm.seq.playing() ? "(as the loop plays)" : "(stopped: from the whole pattern)", "black keys: live drum mutes", "OCT− undo · OCT+ redo", S.track === DR ? "" : "PRESETS: engine " + engineName(S.track)]);
-  else if (layer === "ARP") drawLayerHint(g, "ARP · ROLL", ["hold a key: note repeat", "recorded as ratchets while REC", "RATE " + REPEAT_NAMES[repeatRate]]);
+  var showKnobs = true, L = shownLayer();
+  if (screen === "visual" && !L) { drawVisual(g); showKnobs = false; }
+  else if (L === "SEQ") drawGrid(g);
+  else if (L === "FX") drawLayerHint(g, "FX · PUNCH  FADE " + (punchFadeMs ? punchFadeMs + "ms" : "0"), ["white: loops 1/4–1/32, stutter, reverse,", "tape stop, half speed, filter, phone,", "crush, alias, gate, echo", "black: kills low/mid/high, rewind,", "freeze, loop 1/8T (some n/a here)", "", punchKey >= 0 ? "▶ " + (fm.whiteIndex(punchKey) >= 0 ? PUNCH_WHITE[fm.whiteIndex(punchKey)][0] : PUNCH_BLACK[fm.blackIndex(punchKey)][0]) : ""]);
+  else if (L === "GLO") drawMix(g);
+  else if (L === "SAVE") drawSong(g);
+  else if (L === "SEL") drawLayerHint(g, "SEL · KEY", ["KEY " + LIB.noteName(60 + S.root).replace(/-?\d+$/, "") + " " + LIB.SCALES[S.scale][0], "CHORD " + LIB.CHORDS[S.chord] + " · KEYS " + ["CHROM", "SNAP", "WHITE"][S.keys], "white key = key of the song"]);
+  else if (L === "EDIT") drawLayerHint(g, "EDIT · ERASE", ["press a sound or a note to erase it", fm.seq.playing() ? "(as the loop plays)" : "(stopped: from the whole pattern)", "black keys: live drum mutes", "OCT− undo · OCT+ redo", S.track === DR ? "" : "PRESETS: engine " + engineName(S.track)]);
+  else if (L === "ARP") drawLayerHint(g, "ARP · ROLL", ["hold a key: note repeat", "recorded as ratchets while REC", "RATE " + REPEAT_NAMES[repeatRate]]);
   else if (screen === "rec") drawRec(g);
   else if (screen === "page" && page) drawPage(g);
   else drawTracks(g);
@@ -749,7 +778,7 @@ function render(g) {
     g.rect(20, 92, 200, 34, "#000000dd", 8); g.frame(20, 92, 200, 34, TC[S.track], 1.5, 8);
     g.text(120, 100, flash, { size: 13, weight: "bold", align: "center", color: C.white });
   }
-  leds();
+  leds(L);
 }
 function drawMix(g) {
   header(g, "GLO · MIX", TC[S.track]);
@@ -761,15 +790,15 @@ function drawMix(g) {
     g.text(x + 25, y + 8, labels[i], { size: 10, weight: "bold", align: "center", color: on ? "#0b0d12" : C.white });
   }
 }
-function leds() {
-  var t = S.track, p = pat(t), cur = fm.seq.step(t), beatGlow = layer ? "#ffffff30" : null;
+function leds(L) {
+  var t = S.track, p = pat(t), cur = fm.seq.step(t), beatGlow = L ? "#ffffff30" : null;
   for (var i = 0; i < 16; i++) {
     var k = fm.keyOfWhite(i), c = null;
-    if (layer === "SEQ") {
+    if (L === "SEQ") {
       var s = stepPage * 16 + i, st = fm.seq.get(t, p, s, t === DR ? S.lane : 0);
       c = st.vel ? TC[t] : (i % 4 === 0 ? "#ffffff30" : null);
       if (s === cur) c = C.white;
-    } else if (layer && i % 4 === 0) c = beatGlow;
+    } else if (L && i % 4 === 0) c = beatGlow;
     else if (!layer && t === DR && fm.now() - (keyFlash[k] || 0) < 120) c = C.t4;
     fm.led.key(k, c);
   }

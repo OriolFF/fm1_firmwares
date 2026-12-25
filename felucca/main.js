@@ -1,6 +1,7 @@
 // Felucca for FM Pocket — a re-implementation of the behaviour documented in the Felucca 1.8
-// wiki manual (github.com/hugelton/Felucca/wiki, GPL-3.0). No Felucca code is used; see
-// ../README.md and research/FIRMWARES.md for what is ported and what is approximated.
+// wiki manual (github.com/hugelton/Felucca/wiki, GPL-3.0) and the 1.8.2–1.8.6 release notes.
+// No Felucca code is used; see ../README.md and research/FIRMWARES.md for what is ported and
+// what is approximated.
 
 var PAL = { bg: "#14161b", card: "#23262e", card2: "#2c3039", text: "#eef0f4", sub: "#9aa1af", acc: "#f2c14e", rec: "#ff5a4a", play: "#64d68a" };
 var TCOL = ["#6fb7ff", "#9b8cff", "#ff8fb0", "#f2c14e"];
@@ -62,6 +63,10 @@ var layer = null, latched = null;
 var cursor = 0;                          // SEQ step cursor
 var heldStep = -1, heldUsed = false;
 var recArmed = false, recording = false, countUntil = -1;
+// 1.8.3: STEP REC during playback (SEQ > STEP: hold SEQ, tap REC). The keys write the cursor step
+// while the playhead goes on; hold SEQ and tap REC again for LIVE REC, a plain REC tap disarms.
+var stepRecPlay = false, recCombo = false;
+function stepEntry() { return (recArmed && !fm.seq.playing()) || stepRecPlay; }
 var stepEntryNotes = [];
 var flash = "", flashUntil = 0;
 var edited = [false, false, false, false];
@@ -96,8 +101,17 @@ function saveUI() { fm.store.set("ui", S); }
 function page() { return PAGES[button][pageIx % PAGES[button].length]; }
 function soundName(t) {
   if (t === DR) return "KIT " + KITS[S.kit].name;
-  if (E(t) === "fm") return fm.presetName(S.sound[t]);
+  if (E(t) === "fm") return voiceName(t);
   return curSound(t).name;
+}
+// 1.8.6: a track keeps the name of its User Bank sound. The FM6 voice (name included) lives in the
+// track's own slot, so the name is read from there, not from the bank slot it was loaded from
+// (the bank can be replaced since).
+function voiceName(t) {
+  var s = "";
+  for (var i = 145; i < 155; i++) { var c = inst(t).get(i); s += String.fromCharCode(c >= 32 && c < 127 ? c : 32); }
+  s = s.replace(/\s+$/, "");
+  return s || fm.presetName(S.sound[t]);
 }
 var DEF = { wave1: 0, wave2: 1, pw: 0.5, semi2: 24, detune: 0.5, osc1: 1, osc2: 0.7, sub: 0, noise: 0, sync: 0, polymod: 0, cutoff: 0.55, res: 0.2, ftype: 0, envamt: 0.7, keytrack: 0.5, fa: 0.05, fd: 0.45, fs: 0.3, fr: 0.4, a: 0.02, d: 0.5, s: 0.8, r: 0.35, drive: 0.2, glide: 0, mode: 0, lforate: 0.5, lfowave: 0, lfopitch: 0, lfocutoff: 0, lfopw: 0, level: 0.8, vel: 0.5, spread: 0.3, line: 0, dcw: 0.3, dcwenv: 0.6, da: 0.02, dd: 0.5, ds: 0.3, dr: 0.4, fold: 0, vib: 0, vibrate: 0.55 };
 function loadSound(t, i) {
@@ -142,7 +156,7 @@ function onKey(k, down, vel) {
   if (layer) { layerKey(k, down); return; }
   var t = S.track, w = fm.whiteIndex(k), b = fm.blackIndex(k);
   // SEQ > STEP: white keys are the steps, black keys pick drum lanes (stopped step entry uses the keys as notes)
-  if (isStepPage() && !(recArmed && !fm.seq.playing() && t !== DR)) {
+  if (isStepPage() && !(stepEntry() && t !== DR)) {
     if (t === DR && b >= 0) { if (down && b < 8) { cursorLane = b; fm.inst("drums").hit(LANE_HOST[b], 100); } return; }
     if (w < 0) return;
     var s = Math.floor(cursor / 16) * 16 + w;
@@ -161,7 +175,7 @@ function onKey(k, down, vel) {
     var notes = keyNotes(k); if (!notes) return;
     heldKeys[k] = notes;
     for (var i = 0; i < notes.length; i++) inst(t).note(notes[i], vel);
-    if (recArmed && !fm.seq.playing()) {
+    if (stepEntry()) {
       // step recording at the cursor, one chord at a time
       for (var j = 0; j < notes.length; j++) if (stepEntryNotes.indexOf(notes[j]) < 0 && stepEntryNotes.length < 4) stepEntryNotes.push(notes[j]);
       fm.seq.set(t, pat(t), cursor, { vel: vel, notes: stepEntryNotes.slice(), len: 3 }); markEdited(t);
@@ -173,7 +187,7 @@ function onKey(k, down, vel) {
   } else if (heldKeys[k]) {
     for (var x = 0; x < heldKeys[k].length; x++) inst(t).off(heldKeys[k][x]);
     delete heldKeys[k];
-    if (recArmed && !fm.seq.playing() && Object.keys(heldKeys).length === 0 && stepEntryNotes.length) {
+    if (stepEntry() && Object.keys(heldKeys).length === 0 && stepEntryNotes.length) {
       stepEntryNotes = []; cursor = (cursor + 1) % fm.seq.length(t, pat(t));
     }
   }
@@ -311,11 +325,18 @@ function beat(p, random) {
 function onButton(name, down) {
   if (down) {
     B.press(name);
+    if (name === "REC" && B.isDown("SEQ") && button === "SEQ" && page() === "STEP" && fm.seq.playing() && S.track !== DR) {
+      B.use("SEQ"); recCombo = true;
+      if (stepRecPlay) { stepRecPlay = false; recording = true; undo.push(S.track, pat(S.track)); say("LIVE REC"); }
+      else { stepRecPlay = true; recording = false; recArmed = false; stepEntryNotes = []; undo.push(S.track, pat(S.track)); say("STEP REC · PLAYING"); }
+      return;
+    }
     if (name === "OCT-" || name === "OCT+") { octave(name); return; }
     if (name === "LFO") momentary = {};
     if (LAYERS[name] && latched !== name) { layer = name; layerSnap = LIB.snapshot(S.track, pat(S.track)); }
     return;
   }
+  if (name === "REC" && recCombo) { recCombo = false; B.release(name); return; }
   var kind = B.release(name);
   if (name === "OCT-" || name === "OCT+") return;
   if (name === "LFO") {
@@ -357,11 +378,12 @@ function octave(name) {
   S.octave = LIB.clamp(S.octave + (up ? 1 : -1), -3, 3); saveUI(); say("OCTAVE " + S.octave);
 }
 function togglePlay() {
-  if (fm.seq.playing()) { fm.seq.stop(); recording = false; for (var t = 0; t < 3; t++) inst(t).allOff(); return; }
+  if (fm.seq.playing()) { fm.seq.stop(); recording = false; stepRecPlay = false; for (var t = 0; t < 3; t++) inst(t).allOff(); return; }
   if (recArmed) { recArmed = false; recording = true; undo.push(S.track, pat(S.track)); countUntil = S.countIn ? fm.now() + S.countIn * 4 * 60000 / fm.seq.tempo() : -1; }
   fm.seq.play();
 }
 function recButton() {
+  if (stepRecPlay) { stepRecPlay = false; stepEntryNotes = []; say("DISARMED"); return; }
   if (fm.seq.playing()) { recording = !recording; if (recording) undo.push(S.track, pat(S.track)); say(recording ? "REC" : "REC OFF"); return; }
   recArmed = !recArmed; stepEntryNotes = [];
   say(recArmed ? (isStepPage() ? "STEP REC AT CURSOR" : "ARMED T" + (S.track + 1)) : "DISARMED");
@@ -581,7 +603,7 @@ function drawTracks(g, label) {
 }
 function drawStep(g) {
   var t = S.track, p = pat(t), len = fm.seq.length(t, p), base = Math.floor(cursor / 16) * 16, cur = fm.seq.step(t);
-  title(g, "SEQ > STEP " + (base / 16 + 1) + "/" + Math.max(1, Math.ceil(len / 16)) + (recArmed && !fm.seq.playing() ? " · STEP REC" : ""));
+  title(g, "SEQ > STEP " + (base / 16 + 1) + "/" + Math.max(1, Math.ceil(len / 16)) + (stepEntry() ? " · STEP REC" : ""));
   if (t === DR) {
     for (var l = 0; l < 8; l++) {
       var y = 48 + l * 16;
@@ -729,7 +751,7 @@ function leds() {
   }
   var beat = fm.seq.beat();
   fm.led.button("PLAY", fm.seq.playing() ? "green" : "off");
-  fm.led.button("REC", recording ? "red" : (recArmed && fm.now() % 600 < 300 ? "red" : "off"));
+  fm.led.button("REC", recording ? "red" : ((recArmed || stepRecPlay) && fm.now() % 600 < 300 ? "red" : "off"));
   for (var b in PAGES) if (PAGES.hasOwnProperty(b)) fm.led.button(b, button === b ? "on" : "off");
   if (layer) fm.led.button(layer, latched === layer ? "blue" : "on");
   if (button !== "ARP" && !layer) fm.led.button("ARP", arpBeat() ? "on" : "off");   // beat LED while an arp runs
