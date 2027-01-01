@@ -15,8 +15,12 @@ has three parts:
 Sound always comes from the host's native blocks. The script edits their parameters and step
 data. It never runs on the audio thread.
 
+This repository holds the firmwares ported from other projects, and the format of every package.
+Kassette, an original firmware, has its own repository: `fm1-kassette`. The app that runs them, FM Pocket, is a separate one (`fm1`), and includes this one as a
+Git submodule at `Firmwares/`.
+
 ```
-Firmwares/
+./
   README.md            this file
   stock-v15/           native: the original M-VAVE V15 behaviour (built into the app)
   stock-v16/           native: the official M-VAVE V16 (8 Voices, 64-step sequencer + arrangement, FX library)
@@ -24,9 +28,10 @@ Firmwares/
   sloop/               script package: SLOOP 2.8.5 (isod89)
   felucca/             script package: Felucca 1.8.6 (Hügelton Instruments)
   melodee/             script package: Melodee 1.6.1 (Ellic Studio)
+  _samples/            samples shared by the packages
   tools/pack.py        folder → single-file .fm1fw bundle
   dist/                built .fm1fw bundles, ready to host and install
-FM1/FirmwareHost/      the host: catalog, installer, script runtime, native blocks
+fm1: FM1/FirmwareHost/ the host: catalog, installer, script runtime, native blocks
 ```
 
 ## Package layout
@@ -39,8 +44,8 @@ my-firmware/
   samples/             optional: the package's own WAV files (see Samples below)
 ```
 
-To distribute a package as one file, run `python3 Firmwares/tools/pack.py Firmwares/my-firmware`.
-This writes `Firmwares/dist/my-firmware.fm1fw`, a JSON file:
+To distribute a package as one file, run `python3 tools/pack.py my-firmware`.
+This writes `dist/my-firmware.fm1fw`, a JSON file:
 
 ```json
 {"fm1fw": 1, "files": {"manifest.json": "…", "lib.js": "…", "main.js": "…",
@@ -106,6 +111,8 @@ before writing anything.
 
 ## Native blocks the host exposes
 
+Besides the instruments below, `"lofi": true` in the engine section adds a **lo-fi master**, see further down.
+
 | type | block | parameters (`inst.set(name, value)`) |
 |---|---|---|
 | `fm` | the app's 6-operator DX7-compatible engine, the same one the stock firmware uses | DX7 VCED index 0–155 with raw values, or the names `algorithm`, `feedback`, `lfospeed`, `lfodelay`, `lfopmd`, `lfoamd`, `lfowave`, `transpose`, `op1.level` … `op6.level`, `op<n>.coarse`, `op<n>.fine`, `op<n>.detune`. `inst.preset(i)` loads voice *i* (0–127) of the user's bank and returns its name. |
@@ -114,7 +121,7 @@ before writing anything.
 | `slot` | one track's sound source that can switch engine at runtime, new for packages (`SlotInstrument` in `HostInstruments.swift`). Declare `"engines": ["va", "fm", "pd"]` (any of the three) and the starting `"engine"`. Each engine inside keeps its own sound; an `fm` in a slot has an FM engine of its own, so several tracks can play FM voices at once. | those of the selected engine. `inst.engine()` reads it, `inst.engine("pd")` switches (notes in flight on the old engine are released, and its tail rings out), `inst.engines()` lists the choices and `inst.type` follows the selection. |
 | `midi` | a MIDI track for an external instrument, new for packages (`PackageMIDIOut.swift`). Optional `"channel"` 1–16 to start on. Notes from keys, the arpeggiator and the sequencer go out to every MIDI destination and to the app's virtual source "FM Pocket". It renders no audio. | `channel` (0–15 = channel 1–16). |
 | `sampler` | sample playback, new for packages (`Sampler.swift`); also the `smp` engine of a slot. It plays the package's sample sets (see Samples below). | `set` (index of the set) · `tune` (index 0–48 = −24…+24) · `fine` (0.5 = 0) · `start` (offset into the sample) · `a d s r` · `cutoff` (1 = open) · `reverse` (0/1) · `level` · `vel`. `inst.sets()` lists the set names. |
-| `drums` | the app's 11-voice analog drum kit, one private instance per package (`DrumKit.swift`) | lanes 0–10 are BD SD LT MT HT RM CP CB CY OH CH. Each lane has `<lane>.level`, `.tune`, `.decay` and `.tone`, for example `BD.decay`. There is also `accent`. Play a lane with `inst.hit(lane, vel)`. |
+| `drums` | the app's 11-voice analog drum kit, one private instance per package (`DrumKit.swift`) | lanes 0–10 are BD SD LT MT HT RM CP CB CY OH CH. Each lane has `<lane>.level`, `.tune`, `.decay` and `.tone`, for example `BD.decay`. There is also `accent`. Play a lane with `inst.hit(lane, vel)`. With `"samples": true` a lane can play a sample instead, see Samples. |
 
 Value rules:
 
@@ -135,6 +142,26 @@ stereo FX chain:
   it holds (0–330 ms; 0 is a 4 ms declick) and returns the setting; `fm.punchFade()` only reads
   it. The names are `REPEAT`, `STUTTER`, `REVERSE`, `TAPE STOP`, `HALF SPEED`, `LP SWEEP`,
   `HP SWEEP`, `CRUSH`, `GATE`, `ECHO`, `KILL LOW`, `KILL MID` and `KILL HIGH`.
+
+**Lo-fi master** (`LoFiBus.swift`), only with `"lofi": true` in the manifest's engine section. It is stereo and
+comes last, after the FX chain, so reverb and echo go to tape as well. It also applies the MASTER volume, so
+drive and bit depth don't change with it. Order: bitcrusher → sample-rate reducer → head bump and saturation → wow &
+flutter → low-pass → crackle and hiss → limiter. `fm.lofi({…})` sets any of these (all 0…1):
+
+| name | 0 … 1 |
+|---|---|
+| `bits`, `rate` | 16 … 4 bits; full rate … 2 kHz |
+| `drive`, `curve`, `bump` | 0 … +24 dB into the tape; soft clipping … tanh; low-end lift around 80 Hz |
+| `wow`, `flutter`, `wowrate`, `drift` | about ±44 and ±15 cents at full; wow 0.25 … 2.5 Hz; steady … wandering |
+| `cutoff`, `res` | warm 12 dB/oct low-pass, 150 Hz … 18 kHz; soft resonance (Q 0.7 … 2.7) |
+| `crackle`, `hiss`, `needle`, `rpm` | vinyl and tape noise; needle up/down; 33 or 45 rpm |
+| `on` | 0 = bypass |
+
+It returns all of them, plus `bitDepth`, `rateHz`, `cutoffHz`, `wowHz`, `vuL`, `vuR` and `wobble` (the speed deviation now) for
+the screen. Without the manifest flag it returns `{}`. It isn't saved by the host; keep it in `fm.store`.
+
+**Bounce**: `fm.bounce("name")` records what is heard to `Documents/Tapes/name.wav` (16-bit), `fm.bounce(null)` ends it,
+and `fm.bounce()` returns the name of the file being recorded, or `""`.
 
 **Arpeggiator** (`PkgArp.swift`, new). Every instrument has one, off by default. While it is
 on, that instrument's live notes (`inst.note` / `inst.off`) go to the arpeggiator instead of
@@ -175,7 +202,7 @@ If a firmware needs a sound block the host lacks, add it natively in
 
 ```json
 "samples": [
-  {"name": "PIANO", "zones": [{"file": "@samples/piano_c3.wav", "root": 48}, {"file": "@samples/piano_c4.wav", "root": 60}]},
+  {"name": "PIANO", "zones": [{"file": "@samples/piano_c3.wav", "root": 60}, {"file": "@samples/piano_c4.wav", "root": 72}]},
   {"name": "MY KICK", "zones": [{"file": "samples/kick.wav", "root": 60}]},
   {"name": "BREAK", "file": "@samples/break_120.wav", "slices": 16}
 ],
@@ -184,16 +211,33 @@ If a firmware needs a sound block the host lacks, add it natively in
 
 * **A multisampled set** (`zones`, 1–16 of them) plays the zone whose root note is nearest to
   the key, re-pitched.
+* **A looped zone:** `{"file": "samples/pad.wav", "root": 60, "loop": 21600}` repeats from that frame to the end of the
+  file while the note is held. The file itself must join up there; the host doesn't crossfade.
 * **A sliced set** (`file` + `slices`, 1–64) cuts one sample into equal slices. Key C3 (48) plays
   slice 1, the next key slice 2, and so on, at the original pitch.
 * **Paths:** `@samples/<file>.wav` means the samples shipped with the app, in
-  `Firmwares/_samples/`: `piano_c1`–`c5`, `flute_c4`–`c6`, `sax_as1`–`as3` and `break_120`.
+  `_samples/`: `piano_c1`–`c5`, `flute_c4`–`c6`, `sax_as1`–`as3` and `break_120`.
+  The pitched ones sound an octave above their file names (C4 = 60), so their roots are
+  piano 36–84, flute 72–96 and sax 46–70, in steps of 12.
   `samples/<file>.wav` means a file inside the package.
 * **WAV formats:** PCM 8, 16, 24 or 32-bit, or 32-bit float, at any rate. Multi-channel files are
   mixed to mono. A package can use up to 8 million sample frames in all.
 * **`"userSamples": true`** adds the user's own WAV files after the manifest's sets, one set per
   file with root C4. The user adds them in the firmware menu ("Add samples…"), and the running
   firmware reboots to load them. They are stored per package.
+  * `"userSampleSeconds": 20` (1–60) loads at most that much of each user file and fades the cut. A file that no
+    longer fits in memory is then left out and reported by `fm.samples()`, instead of being cut short.
+  * `"userSampleHint": "…"` says in the firmware menu where the samples turn up in this firmware.
+* **Samples on drum lanes** (`DrumSampler.swift`): declare `{"id": "drums", "type": "drums", "samples": true}`.
+  `inst.sample(lane, set, {root, start, gain})` puts a sample on a lane (index or name), and `inst.sample(lane, null)`
+  brings the synthesised drum back. `set` is an index or a name; in a set with several zones, the one nearest to `root` plays,
+  so a kit can be one set with each drum on its lane number. `start` is 0–0.95 of the sample. The lane's parameters shape it:
+  `tune` ±12 semitones, `decay` 40 ms…6 s (1 = the whole sample), `tone` darker below 0.5 and brighter above. CH cuts OH. The host
+  does not save the assignment; make it in `onBoot`. Without `"samples"`, a `drums` instrument is unchanged.
+* **`fm.samples()`** lists every set: `{index, name, user, seconds, root, slices}`. A user file also has `file` (its unique name; `name` is cut
+  to 12 letters), `peak`, `rms` (loudest 0.3 s), `pitch` (the MIDI note heard in it, with fraction, or 0), `wave` (56 peaks for
+  drawing) and, if it was not loaded, `index: -1` and `error`. Refer to user files by `file` in anything you store: indexes change.
+* **`fm.sampleRoot(index, note)`** changes the root of a one-zone set, for every instrument that plays it. Fractions are fine.
 * **Licences:** the shipped piano, flute and sax are CC0 1.0, from Versilian Studios' VCSL and
   VSCO-2 CE, taken from Felucca's CC0 sample folder. `break_120` was rendered from this app's
   own drum kit. See `_samples/LICENSE.txt`.
@@ -312,6 +356,31 @@ Flash another firmware to recover.
 
 JavaScriptCore cannot interrupt a script stuck in an endless loop, so keep handlers short.
 Each one runs at most a few times per frame.
+
+## Tutorial
+
+A package can bring its own tutorial: define a global `TUTORIAL` in one of its scripts (Kassette's is
+`kassette/tutorial.js` in `fm1-kassette`). Without it, tutorial mode only explains what is the same in every firmware.
+
+```js
+var TUTORIAL = {
+  controls: { fx: { summary: "…", howTo: ["…"], sound: ["…"], notes: ["…"] } },   // the card of each panel control
+  now: function (control) { return "On this page: DRIVE, now +6dB."; },            // optional: its state at this moment
+  lessons: [{ id: "first", group: "Create a song", level: 1, title: "…", summary: "…", you: "…", minutes: 2, steps: [
+    { title: "Open the page", text: "Press SEL.", show: ["sel", "screen"], enter: function () {}, done: function (m) { return page === "SEL"; } },
+    { title: "Well done", text: "…" }] }],
+  begin: function (id) {}, end: function (keep) {}, changed: function () { return false; }, mark: function () { return {}; }
+};
+```
+
+* Control names: `master select presets algorithm knob1`…`knob4 octDown octUp fx sel env lfo edit glo home save arp seq play rec`.
+* In tutorial mode the lessons are listed beside the panel, by `group`. `level` 1–5 is how much of the song is the user's.
+* A step rings the controls in `show`: the names above, `screen`, and keys counted from 1, `white3` or `black1-5`.
+* `done` is asked about ten times a second; when it returns true the lesson moves on. A step without it waits for Next.
+  It receives what `mark` returned as the step began, after `enter`, to compare with. `text` may be a function.
+* `begin` should set the user's work aside. If `changed` returns true at the end, the user is asked which to keep, and
+  `end(keep)` gets the answer. Keep the copy in `fm.store` too, in case the app closes during a lesson.
+* An exception in the tutorial is logged and doesn't stop the firmware.
 
 ## A minimal package
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack a firmware package folder into a single-file .fm1fw bundle.
 
-usage: python3 Firmwares/tools/pack.py Firmwares/<package> [more packages…] [-o OUTDIR]
+usage: python3 tools/pack.py <package> [more packages…] [-o OUTDIR]
 
 The bundle is JSON: {"fm1fw": 1, "files": {"manifest.json": "...", "<script>": "...",
 "samples/<file>.wav": {"base64": "..."}}}. Samples shared by the app (@samples/…) are not included.
