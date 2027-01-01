@@ -554,7 +554,7 @@ function drawStage(g) {
   if (t === DR) {
     for (var l = 0; l < 8; l++) { var hit = fm.now() - (sounding["d" + GM[l][1]] || 0) < 160; g.rect(14 + l * 27, 70, 22, 18, hit ? TC(t) : LIB.hexA(p.sub, "30"), 4); g.text(25 + l * 27, 74, GM[l][0].slice(0, 2), { size: 8, weight: "bold", align: "center", color: hit ? p.bg : p.sub }); }
   } else g.text(120, 46, names || " ", { size: 18, weight: "bold", align: "center", color: p.text });
-  // a lane per track: its sound, its pattern (and the next one), every step as dots
+  // one row for each track: sound name, current and queued pattern, and the steps as dots
   for (var tr = bank(t); tr < bank(t) + 4; tr++) {
     var y = 100 + (tr - bank(t)) * 24, pp = pat(tr), sel = fm.seq.select(tr), len = fm.seq.length(tr, pp), cur = fm.seq.step(tr);
     g.rect(4, y, 232, 21, tr === t ? LIB.hexA(TC(tr), "33") : p.panel, 4);

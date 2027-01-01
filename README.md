@@ -403,3 +403,14 @@ function render(g) {
 
 The UI test `FM1UITests/FirmwarePackageTests.swift` installs this kind of package from a
 `data:` URL. It then flashes the package and checks the script's screen.
+
+## Licence and names
+
+The packages and tools here are original work under the [MIT licence](LICENSE). The shared samples are CC0, except the drum
+break, which is MIT: see [_samples/LICENSE.txt](_samples/LICENSE.txt).
+
+These are unofficial versions, written from the public manuals and release notes. They contain no code, presets or
+sounds from SLOOP, Felucca or Melodee, which are GPL-3.0 projects by their own authors:
+[isod89](https://github.com/isod89/sloop-fm1), [Hügelton Instruments](https://github.com/hugelton/Felucca) and
+[Ellic Studio](https://github.com/keremimo/melodee). The names, and "M-VAVE" and "FM-1", belong to their owners, and are
+used only to say what each package follows. None of them is connected with this project or endorses it.

@@ -764,11 +764,11 @@ function render(g) {
   var showKnobs = true, L = shownLayer();
   if (screen === "visual" && !L) { drawVisual(g); showKnobs = false; }
   else if (L === "SEQ") drawGrid(g);
-  else if (L === "FX") drawLayerHint(g, "FX · PUNCH  FADE " + (punchFadeMs ? punchFadeMs + "ms" : "0"), ["white: loops 1/4–1/32, stutter, reverse,", "tape stop, half speed, filter, phone,", "crush, alias, gate, echo", "black: kills low/mid/high, rewind,", "freeze, loop 1/8T (some n/a here)", "", punchKey >= 0 ? "▶ " + (fm.whiteIndex(punchKey) >= 0 ? PUNCH_WHITE[fm.whiteIndex(punchKey)][0] : PUNCH_BLACK[fm.blackIndex(punchKey)][0]) : ""]);
+  else if (L === "FX") drawLayerHint(g, "FX · PUNCH  FADE " + (punchFadeMs ? punchFadeMs + "ms" : "0"), ["white: reverse, stutter, loop 1/4–1/32,", "tape stop, half speed, filter, phone,", "crush, alias, gate, echo", "black: kills low/mid/high, rewind,", "freeze, loop 1/8T (some n/a here)", "", punchKey >= 0 ? "▶ " + (fm.whiteIndex(punchKey) >= 0 ? PUNCH_WHITE[fm.whiteIndex(punchKey)][0] : PUNCH_BLACK[fm.blackIndex(punchKey)][0]) : ""]);
   else if (L === "GLO") drawMix(g);
   else if (L === "SAVE") drawSong(g);
   else if (L === "SEL") drawLayerHint(g, "SEL · KEY", ["KEY " + LIB.noteName(60 + S.root).replace(/-?\d+$/, "") + " " + LIB.SCALES[S.scale][0], "CHORD " + LIB.CHORDS[S.chord] + " · KEYS " + ["CHROM", "SNAP", "WHITE"][S.keys], "white key = key of the song"]);
-  else if (L === "EDIT") drawLayerHint(g, "EDIT · ERASE", ["press a sound or a note to erase it", fm.seq.playing() ? "(as the loop plays)" : "(stopped: from the whole pattern)", "black keys: live drum mutes", "OCT− undo · OCT+ redo", S.track === DR ? "" : "PRESETS: engine " + engineName(S.track)]);
+  else if (L === "EDIT") drawLayerHint(g, "EDIT · ERASE", ["press a sound or a note to erase it", fm.seq.playing() ? "(as the loop plays)" : "(when stopped: the whole pattern)", "black keys: live drum mutes", "OCT− undo · OCT+ redo", S.track === DR ? "" : "PRESETS: engine " + engineName(S.track)]);
   else if (L === "ARP") drawLayerHint(g, "ARP · ROLL", ["hold a key: note repeat", "recorded as ratchets while REC", "RATE " + REPEAT_NAMES[repeatRate]]);
   else if (screen === "rec") drawRec(g);
   else if (screen === "page" && page) drawPage(g);

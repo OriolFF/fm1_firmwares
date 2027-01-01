@@ -12,4 +12,4 @@ piano_c1.wav … piano_c5.wav, flute_c4.wav … flute_c6.wav, sax_as1.wav … sa
 
 break_120.wav
   A one-bar break at 120 BPM rendered from this app's own drum kit (FM1/Engine/DrumKit.swift).
-  Original work, same licence as the app.
+  Original work, MIT (see ../LICENSE).

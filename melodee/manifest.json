@@ -6,7 +6,7 @@
   "bootTitle": "MELODEE",
   "summary": "Song-centric synth and sequencer: Prophet-style poly, FM6, CZ-1-style phase distortion and a drum kit on four coloured tracks, 16 patterns each. Stage with every track's lane, chord wheel, sound browser by category, NOTES piano roll, PATTERNS grid (hold SEQ), SONG sections with jam-to-song, REC that waits for the loop, Capture (hold REC), AUTO / AUTO2 chords, eight palettes. Tracks 5–8 are MIDI tracks for external instruments (channels 5–8, KNOB 1 changes it).",
   "credits": "After Melodee 1.6.1 by Ellic Studio / Kerem Kilic (github.com/keremimo/melodee), itself based on Felucca. Re-implemented from its README and manual; no Melodee code and no third-party preset banks. Runs on FM Pocket's built-in engines.",
-  "license": "Package: original work. Melodee itself is GPL-3.0-only (not copied).",
+  "license": "Package: MIT, original work. Melodee itself is GPL-3.0-only (not copied).",
   "source": "https://github.com/keremimo/melodee",
   "runtime": "script",
   "scripts": [
